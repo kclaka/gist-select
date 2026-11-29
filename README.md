@@ -306,6 +306,8 @@ result = gist(points, utility, distance, k=100, lam=0.0)
 # Equivalent to the classic (1 - 1/e)-approximation greedy
 ```
 
+With `lam=0`, GIST returns the standard greedy selection in selection order and skips the threshold sweep. It still reports the selected points’ minimum pairwise distance. A singleton uses the supplied or estimated dataset diameter for its diversity.
+
 ---
 
 ## Performance
