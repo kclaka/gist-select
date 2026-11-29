@@ -125,7 +125,7 @@ gist(
 ### Distance Metrics
 
 ```python
-from gist import EuclideanDistance, CosineDistance, CallableDistance
+from gist import EuclideanDistance, CosineDistance, CallableDistance, PrecomputedDistance
 ```
 
 | Class | Description | Hot Path |
@@ -133,6 +133,20 @@ from gist import EuclideanDistance, CosineDistance, CallableDistance
 | `EuclideanDistance()` | L2 distance with precomputed norms | Single BLAS GEMV |
 | `CosineDistance()` | `1 - cos(a, b)`, auto-normalises | Single BLAS GEMV |
 | `CallableDistance(fn)` | User-provided `fn(vec, matrix) → dists` | Your function |
+| `PrecomputedDistance()` | Pairwise distance matrix | Indexed row lookup |
+
+If you already have pairwise distances, such as travel distances between locations, pass the matrix as `points`. Row and column `i` must refer to the same item as `weights[i]`.
+
+```python
+import numpy as np
+from gist import LinearUtility, PrecomputedDistance, gist
+
+distances = np.array([[0, 3, 8], [3, 0, 5], [8, 5, 0]])
+weights = np.array([4., 2., 3.])
+result = gist(distances, LinearUtility(weights), PrecomputedDistance(), k=2, seed=0)
+```
+
+The matrix must be finite, nonnegative and symmetric, with a zero diagonal. GIST checks these conditions once per call, reading one row at a time. Read-only memory-mapped arrays also work. The paper’s guarantees assume metric distances and the true diameter. If you know a farthest pair `(i, j)`, you can supply `diameter=(distances[i, j], i, j)`.
 
 **Custom distance example:**
 
