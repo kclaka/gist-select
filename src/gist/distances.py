@@ -31,6 +31,39 @@ class DistanceMetric(ABC):
         ...
 
 
+class PrecomputedDistance(DistanceMetric):
+    """Read pairwise distances directly from a square matrix passed as ``points``.
+
+    The matrix must be real, finite, nonnegative and symmetric with a zero
+    diagonal. Preparation validates it in O(n²) time with O(n) temporary
+    space. Each subsequent query reads only the requested entries.
+    """
+
+    def prepare(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        if points.ndim != 2 or points.shape[0] != points.shape[1]:
+            raise ValueError("precomputed distance matrix must be square")
+        if points.dtype.kind not in "biuf":
+            raise ValueError("precomputed distances must be real numbers")
+        if np.any(points.diagonal() != 0):
+            raise ValueError("precomputed distance matrix must have a zero diagonal")
+        for i, row in enumerate(points):
+            upper = row[i + 1:]
+            if not np.isfinite(upper).all() or np.any(upper < 0):
+                raise ValueError("precomputed distances must be finite and nonnegative")
+            if not np.array_equal(upper, points[i + 1:, i]):
+                raise ValueError("precomputed distance matrix must be symmetric")
+        return points
+
+    def from_point(
+        self,
+        points: npt.NDArray[np.floating],
+        source: int,
+        targets: npt.NDArray[np.intp],
+    ) -> npt.NDArray[np.floating]:
+        distances = points[source, targets]
+        return distances.astype(np.result_type(distances.dtype, np.float32), copy=False)
+
+
 class EuclideanDistance(DistanceMetric):
     """Euclidean distance using the norm identity trick.
 
