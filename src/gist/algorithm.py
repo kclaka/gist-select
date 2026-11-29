@@ -21,7 +21,7 @@ class GISTResult:
     utility_value: float
     """``g(S)``."""
     diversity: float
-    """``div(S)`` — the minimum pairwise distance in the selected set."""
+    """Minimum selected pairwise distance, or the dataset diameter for a singleton."""
 
 
 # ---------------------------------------------------------------------------
@@ -227,22 +227,13 @@ def gist(
 
     thresholds = _build_thresholds(d_max, eps)
 
-    def _run_threshold(d_val: float) -> tuple[list[int], float, float, float] | None:
+    def _run_threshold(d_val: float) -> tuple[list[int], float, float, float]:
         sel, min_pw = _greedy_independent_set(points, utility, distance, d_val, k)
-        if len(sel) <= 1:
-            return None  # Dominated by diametrical pair.
         obj, g, div = _objective(sel, min_pw)
         return sel, obj, g, div
 
     if n_jobs == 1:
-        # Sequential with early stopping.
-        for d_val in thresholds:
-            result = _run_threshold(d_val)
-            if result is None:
-                break  # Larger thresholds only make it harder.
-            sel, obj, g, div = result
-            if obj >= best_obj:
-                best_sel, best_obj, best_g, best_div = sel, obj, g, div
+        results = (_run_threshold(d_val) for d_val in thresholds)
     else:
         try:
             from joblib import Parallel, delayed
@@ -255,12 +246,14 @@ def gist(
         results = Parallel(n_jobs=n_jobs, prefer="threads")(
             delayed(_run_threshold)(d_val) for d_val in thresholds
         )
-        for result in results:
-            if result is None:
-                continue
-            sel, obj, g, div = result
-            if obj >= best_obj:
-                best_sel, best_obj, best_g, best_div = sel, obj, g, div
+
+    for sel, obj, g, div in results:
+        if obj >= best_obj:
+            best_sel, best_obj, best_g, best_div = sel, obj, g, div
+        if len(sel) == 1:
+            # Every threshold starts with the same point. Once it rules out
+            # all others, each larger threshold yields the same singleton.
+            break
 
     return GISTResult(
         indices=np.array(best_sel, dtype=np.intp),

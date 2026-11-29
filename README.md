@@ -8,7 +8,7 @@ A production-grade Python implementation of the GIST algorithm from [Fahrbach et
 
 ## The Problem
 
-You have a large pool of items (data points, images, documents, candidates) and need to select *k* of them. You want items that are **individually valuable** *and* **collectively diverse** — no redundancy, maximum coverage.
+You have a large pool of items (data points, images, documents, candidates) and need to select up to *k* of them. You want items that are **individually valuable** *and* **collectively diverse** — no redundancy, maximum coverage.
 
 GIST solves this by maximizing:
 
@@ -95,7 +95,7 @@ gist(
     points,              # np.ndarray (n, d) — your data
     utility,             # SubmodularFunction — how to score subsets
     distance,            # DistanceMetric — how to measure spread
-    k,                   # int — how many points to select
+    k,                   # int — maximum number of points to select
     lam=1.0,             # float — diversity weight (λ ≥ 0)
     eps=0.05,            # float — approximation granularity (ε > 0)
     n_jobs=1,            # int — threads for threshold sweep
@@ -111,7 +111,7 @@ gist(
 | `indices` | `np.ndarray` | Indices of selected points |
 | `objective_value` | `float` | `g(S) + λ · div(S)` |
 | `utility_value` | `float` | `g(S)` |
-| `diversity` | `float` | `div(S)` — minimum pairwise distance |
+| `diversity` | `float` | Minimum pairwise distance, or the supplied or estimated dataset diameter for a singleton |
 
 **Parameters in detail:**
 
