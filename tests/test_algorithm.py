@@ -267,3 +267,33 @@ class TestGist:
 
         with pytest.raises(ValueError, match="eps"):
             gist(points, LinearUtility(np.array([1.0])), EuclideanDistance(), k=1, eps=0)
+
+    @pytest.mark.parametrize("n_jobs", [1, 2])
+    def test_pure_utility_keeps_greedy_order_on_ties(self, n_jobs):
+        from gist import CallableDistance
+
+        points = np.array([[0.], [0.125], [4.], [10.]])
+        target_counts = []
+
+        def distance(source, targets):
+            target_counts.append(len(targets))
+            return np.abs(targets[:, 0] - source[0])
+
+        result = gist(points, LinearUtility(np.ones(4)), CallableDistance(distance),
+                      k=2, lam=0, n_jobs=n_jobs, seed=0)
+
+        np.testing.assert_array_equal(result.indices, [0, 1])
+        assert result.objective_value == result.utility_value == 2.0
+        assert result.diversity == 0.125
+        assert max(target_counts) < len(points)
+
+    @pytest.mark.parametrize("diameter", [None, (10., 0, 2)])
+    @pytest.mark.parametrize("lam", [0., 1.5])
+    def test_singleton_reports_dataset_diameter(self, lam, diameter):
+        result = gist(np.array([[0.], [3.], [10.]]), LinearUtility(np.array([1., 5., 2.])),
+                      EuclideanDistance(), k=1, lam=lam, diameter=diameter, seed=0)
+
+        np.testing.assert_array_equal(result.indices, [1])
+        assert result.diversity == 10.
+        assert result.utility_value == 5.
+        assert result.objective_value == 5. + lam * 10.

@@ -190,6 +190,9 @@ def gist(
 
     # --- Step 1: Classic greedy (d = 0) ------------------------------------
     best_sel, best_min_pw = _greedy_independent_set(points, utility, distance, 0.0, k)
+    if lam == 0 and len(best_sel) >= 2:
+        g = utility.value(best_sel)
+        return GISTResult(np.array(best_sel, dtype=np.intp), g, g, best_min_pw)
 
     # --- Step 2: Approximate diameter --------------------------------------
     if diameter is None:
@@ -218,8 +221,8 @@ def gist(
             best_sel, best_obj, best_g, best_div = pair, pair_obj, pair_g, pair_div
 
     # --- Step 4: Threshold sweep -------------------------------------------
-    if d_max <= 0:
-        # Degenerate: all points coincide.
+    if k == 1 or d_max <= 0:
+        # The diameter supplies the singleton's diversity. Neither case needs a sweep.
         return GISTResult(np.array(best_sel, dtype=np.intp), best_obj, best_g, best_div)
 
     thresholds = _build_thresholds(d_max, eps)
