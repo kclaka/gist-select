@@ -4,6 +4,12 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 import numpy.typing as npt
+from scipy.sparse import spmatrix
+
+try:
+    from scipy.sparse import sparray
+except ImportError:  # SciPy 1.10 sparse arrays inherit from spmatrix.
+    from scipy.sparse import spmatrix as sparray
 
 
 class SubmodularFunction(ABC):
@@ -69,26 +75,35 @@ class CoverageFunction(SubmodularFunction):
 
     Parameters
     ----------
-    coverage_matrix : scipy.sparse.csr_matrix
-        Binary ``(n_points, n_elements)`` sparse matrix where entry
-        ``(i, j) = 1`` means point *i* covers element *j*.
+    coverage_matrix : SciPy sparse matrix or sparse array
+        Binary ``(n_points, n_elements)`` incidence data. Each nonzero
+        entry marks a covered element. Repeated entries count once.
     element_weights : ndarray, optional
         Per-element weights.  If ``None``, all elements have weight 1.
     """
 
     def __init__(
         self,
-        coverage_matrix: "scipy.sparse.csr_matrix",
+        coverage_matrix: spmatrix | sparray,
         element_weights: npt.NDArray[np.floating] | None = None,
     ) -> None:
-        self._cov = coverage_matrix
+        if coverage_matrix.ndim != 2:
+            raise ValueError("coverage_matrix must be 2-D")
+        self._cov = coverage_matrix.astype(bool, copy=True).tocsr()
+        self._cov.sum_duplicates()
+        self._cov.eliminate_zeros()
         self._n_elements = coverage_matrix.shape[1]
         self._ew = element_weights
+
+    def _row_elements(self, row: int) -> npt.NDArray[np.integer]:
+        starts = self._cov.indptr[:-1]
+        stops = self._cov.indptr[1:]
+        return self._cov.indices[starts[row]:stops[row]]
 
     def _covered_mask(self, selected: list[int]) -> npt.NDArray[np.bool_]:
         covered = np.zeros(self._n_elements, dtype=bool)
         for idx in selected:
-            covered[self._cov[idx].indices] = True
+            covered[self._row_elements(idx)] = True
         return covered
 
     def marginal_gains(
@@ -99,7 +114,8 @@ class CoverageFunction(SubmodularFunction):
         covered = self._covered_mask(selected)
         gains = np.empty(len(candidates), dtype=np.float64)
         for i, c in enumerate(candidates):
-            new = self._cov[c].indices[~covered[self._cov[c].indices]]
+            elements = self._row_elements(c)
+            new = elements[~covered[elements]]
             if self._ew is None:
                 gains[i] = len(new)
             else:
