@@ -175,6 +175,8 @@ Set-coverage utility: `g(S) = |⋃_{i ∈ S} cover(i)|`.
 
 Each point covers a set of elements. The utility is the total number (or weighted sum) of distinct elements covered by the selected set. Classic diminishing returns.
 
+Pass a two-dimensional SciPy sparse matrix or sparse array, including CSR, CSC, or COO. Repeated entries cover an element once, and explicitly stored zeros contribute no coverage.
+
 ```python
 from scipy import sparse
 
