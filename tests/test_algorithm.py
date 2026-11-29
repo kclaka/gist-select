@@ -245,6 +245,16 @@ class TestGist:
         assert len(result.indices) <= 10
         assert result.objective_value > 0
 
+    def test_zero_embeddings_select_distinct_indices(self):
+        from gist import CosineDistance
+
+        result = gist(np.zeros((3, 2)), LinearUtility(np.array([10., 1., 1.])),
+                      CosineDistance(), k=2, seed=0)
+
+        assert len(set(result.indices)) == 2
+        assert result.utility_value == 11.0
+        assert result.diversity == 0.0
+
     def test_lam_zero_pure_utility(self):
         """With lam=0, should pick top-k by utility."""
         weights = np.array([5.0, 1.0, 4.0, 2.0, 3.0])

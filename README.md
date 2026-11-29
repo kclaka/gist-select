@@ -148,6 +148,8 @@ distance = CallableDistance(manhattan)
 
 > **Note:** The callable signature is `fn(source: ndarray shape (d,), targets: ndarray shape (m, d)) → ndarray shape (m,)`. It *must* be vectorised — a scalar `dist(a, b)` function will not work at scale.
 
+`CosineDistance` assigns distance 0 between two zero vectors and 1 between a zero vector and a nonzero vector. For nonzero vectors it uses cosine dissimilarity, which can violate the triangle inequality assumed by the paper’s approximation guarantees.
+
 ---
 
 ### Submodular Utilities
