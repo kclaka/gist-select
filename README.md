@@ -1,383 +1,169 @@
 # gist-select
 
-**Greedy Independent Set Thresholding for Max-Min Diversification with Submodular Utility**
+Select up to `k` items that are valuable together and far apart from one another. `gist-select` implements Greedy Independent Set Thresholding (GIST) in Python. Use it to sample training examples, select features, or choose locations when taking the highest-scoring items would give you several near duplicates.
 
-A production-grade Python implementation of the GIST algorithm from [Fahrbach et al. (NeurIPS 2025)](https://arxiv.org/abs/2405.18754). Select subsets that are both **high-quality** and **diverse** — with provable approximation guarantees.
-
----
-
-## The Problem
-
-You have a large pool of items (data points, images, documents, candidates) and need to select up to *k* of them. You want items that are **individually valuable** *and* **collectively diverse** — no redundancy, maximum coverage.
-
-GIST solves this by maximizing:
-
-```
-f(S) = g(S) + λ · div(S)
-```
-
-| Term | Meaning |
-|------|---------|
-| `g(S)` | Monotone submodular utility — how valuable the selected set is |
-| `div(S)` | Max-min diversity — the minimum pairwise distance in the set |
-| `λ` | Trade-off knob between utility and diversity |
-
-**Approximation guarantees:**
-- General submodular utility: **1/2 - ε**
-- Linear utility: **2/3 - ε** *(tight — matches the NP-hardness lower bound)*
-
----
-
-## Features
-
-- **Provably good** — constant-factor approximation guarantees from the paper
-- **Fast at scale** — tested up to 2M points with high-dimensional embeddings
-- **CELF acceleration** — lazy greedy evaluation reduces oracle calls by orders of magnitude
-- **Optimised numerics** — BLAS-backed distance computation, precomputed norms, no large temporaries
-- **Flexible metrics** — Euclidean, cosine, or bring your own distance function
-- **Flexible utilities** — linear weights, set coverage, or bring your own submodular function
-- **Parallel threshold sweep** — optional multi-threaded execution via joblib
-- **Deterministic** — seed parameter for full reproducibility
-
----
+[PyPI package](https://pypi.org/project/gist-select/) · [Release notes](https://github.com/kclaka/gist-select/releases) · [Issue tracker](https://github.com/kclaka/gist-select/issues)
 
 ## Installation
 
-```bash
-pip install gist-select
+Install on Python 3.10 or later. The package uses NumPy 1.24+ and SciPy 1.10+.
+
+```sh
+python -m pip install gist-select
 ```
 
-With optional parallel support:
+For parallel selection, install the extra that includes joblib.
 
-```bash
-pip install "gist-select[parallel]"
+```sh
+python -m pip install "gist-select[parallel]"
 ```
 
-**Requirements:** Python ≥ 3.10, NumPy ≥ 1.24, SciPy ≥ 1.10
+## Quick start
 
----
-
-## Quick Start
+Choose two survey sites along a trail. The two highest-scoring sites are only one kilometre apart.
 
 ```python
 import numpy as np
-from gist import gist, LinearUtility, EuclideanDistance
+from gist import EuclideanDistance, LinearUtility, gist
 
-# 10,000 points in 64 dimensions
-rng = np.random.default_rng(42)
-points = rng.standard_normal((10_000, 64)).astype(np.float32)
-weights = rng.random(10_000)
+locations = np.array([[0.0], [1.0], [8.0]])  # kilometres along the trail
+scores = np.array([5.0, 4.0, 3.0])
 
-# Select the 50 best-and-diverse points
 result = gist(
-    points=points,
-    utility=LinearUtility(weights),
+    points=locations,
+    utility=LinearUtility(scores),
     distance=EuclideanDistance(),
-    k=50,
+    k=2,
     lam=1.0,
-    seed=42,
+    seed=0,
 )
 
-print(f"Selected {len(result.indices)} points")
-print(f"Objective: {result.objective_value:.4f}")
-print(f"Utility:   {result.utility_value:.4f}")
-print(f"Diversity: {result.diversity:.4f}")
+print(result.indices.tolist())  # [0, 2]
+print(result.objective_value)   # 16.0
 ```
 
----
+Sites 0 and 2 have a combined utility of 8 and are 8 kilometres apart. Their objective is `8 + 1.0 * 8 = 16`. Setting `lam=0` selects sites 0 and 1 by their scores alone.
 
-## API Reference
+## Inputs and results
 
-### `gist()`
+Pass one item per row of `points`, usually a floating-point array of shape `(n, d)`. The utility scores the selected rows as a set. GIST searches for a high value of `utility + lam * diversity` and returns a `GISTResult`.
 
-```python
-gist(
-    points,              # np.ndarray (n, d) — your data
-    utility,             # SubmodularFunction — how to score subsets
-    distance,            # DistanceMetric — how to measure spread
-    k,                   # int — maximum number of points to select
-    lam=1.0,             # float — diversity weight (λ ≥ 0)
-    eps=0.05,            # float — approximation granularity (ε > 0)
-    n_jobs=1,            # int — threads for threshold sweep
-    seed=None,           # int — random seed for reproducibility
-    diameter=None,       # tuple — precomputed (d_max, idx_u, idx_v)
-) -> GISTResult
-```
+| Result field | Meaning |
+| --- | --- |
+| `indices` | NumPy array of zero-based row indices into the input. `k` is an upper bound, so a result may contain fewer items. |
+| `utility_value` | Utility of the selected set. |
+| `diversity` | Smallest distance between two selected items. For a single item, this is the supplied or estimated dataset diameter. |
+| `objective_value` | `utility_value + lam * diversity`. |
 
-**Returns** a `GISTResult` with:
+### Utilities
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `indices` | `np.ndarray` | Indices of selected points |
-| `objective_value` | `float` | `g(S) + λ · div(S)` |
-| `utility_value` | `float` | `g(S)` |
-| `diversity` | `float` | Minimum pairwise distance, or the supplied or estimated dataset diameter for a singleton |
+- **`LinearUtility(weights)`** sums one nonnegative weight per selected row. For embedding-based data sampling, the weights can be uncertainty scores. For feature selection, pass one feature per row (`X.T` for a samples-by-features matrix) and one relevance score per feature.
+- **`CoverageFunction(coverage_matrix, element_weights=None)`** counts distinct elements covered by the selected rows of a 2-D SciPy sparse matrix or sparse array. Duplicate entries cover an element once, and stored zeros contribute nothing. Optional nonnegative weights assign a value to each column.
+- **`SubmodularFunction`** supports custom utilities. Implement `value(selected)` to score the set and `marginal_gains(selected, candidates)` to return one gain per candidate in input order. Adding an item should give a nonnegative gain that stays the same or decreases as the selected set grows.
 
-**Parameters in detail:**
+### Distances
 
-- **`lam`** — Controls the utility/diversity trade-off. Higher values favour more spread-out selections. Set to `0` for pure utility maximisation (standard greedy).
-- **`eps`** — Controls the number of distance thresholds swept (~76 for `eps=0.05`, ~38 for `eps=0.1`). Smaller is more thorough but slower.
-- **`n_jobs`** — Number of threads for the threshold sweep. Requires `joblib`. Uses threading backend to share memory.
-- **`diameter`** — Skip the automatic diameter estimation by providing `(d_max, idx_u, idx_v)`. Useful when calling `gist()` repeatedly on the same point set.
+| Distance | Input and behaviour |
+| --- | --- |
+| `EuclideanDistance()` | Euclidean (L2) distance between coordinate rows. |
+| `CosineDistance()` | One minus the cosine similarity between embeddings. Two zero vectors have distance 0, and a zero vector and a nonzero vector have distance 1. |
+| `PrecomputedDistance()` | Pass a real, finite, nonnegative, symmetric `(n, n)` distance matrix with a zero diagonal as `points`. Rows and columns must use the same item order. Read-only NumPy memory maps work too. |
+| `CallableDistance(fn)` | Supply `fn(source, targets)`. Given shapes `(d,)` and `(m, d)`, it returns a distance vector of shape `(m,)`. |
 
----
-
-### Distance Metrics
-
-```python
-from gist import EuclideanDistance, CosineDistance, CallableDistance, PrecomputedDistance
-```
-
-| Class | Description | Hot Path |
-|-------|-------------|----------|
-| `EuclideanDistance()` | L2 distance with precomputed norms | Single BLAS GEMV |
-| `CosineDistance()` | `1 - cos(a, b)`, auto-normalises | Single BLAS GEMV |
-| `CallableDistance(fn)` | User-provided `fn(vec, matrix) → dists` | Your function |
-| `PrecomputedDistance()` | Pairwise distance matrix | Indexed row lookup |
-
-If you already have pairwise distances, such as travel distances between locations, pass the matrix as `points`. Row and column `i` must refer to the same item as `weights[i]`.
+For example, a vectorised Manhattan distance fits the callable interface.
 
 ```python
 import numpy as np
-from gist import LinearUtility, PrecomputedDistance, gist
-
-distances = np.array([[0, 3, 8], [3, 0, 5], [8, 5, 0]])
-weights = np.array([4., 2., 3.])
-result = gist(distances, LinearUtility(weights), PrecomputedDistance(), k=2, seed=0)
-```
-
-The matrix must be finite, nonnegative and symmetric, with a zero diagonal. GIST checks these conditions once per call, reading one row at a time. Read-only memory-mapped arrays also work. The paper’s guarantees assume metric distances and the true diameter. If you know a farthest pair `(i, j)`, you can supply `diameter=(distances[i, j], i, j)`.
-
-**Custom distance example:**
-
-```python
 from gist import CallableDistance
 
-def manhattan(source_vec, target_matrix):
-    """L1 distance — must be vectorised."""
-    return np.abs(target_matrix - source_vec).sum(axis=1)
+
+def manhattan(source, targets):
+    return np.abs(targets - source).sum(axis=1)
+
 
 distance = CallableDistance(manhattan)
 ```
 
-> **Note:** The callable signature is `fn(source: ndarray shape (d,), targets: ndarray shape (m, d)) → ndarray shape (m,)`. It *must* be vectorised — a scalar `dist(a, b)` function will not work at scale.
+### Example with sparse coverage and precomputed distances
 
-`CosineDistance` assigns distance 0 between two zero vectors and 1 between a zero vector and a nonzero vector. For nonzero vectors it uses cosine dissimilarity, which can violate the triangle inequality assumed by the paper’s approximation guarantees.
-
----
-
-### Submodular Utilities
-
-```python
-from gist import LinearUtility, CoverageFunction, SubmodularFunction
-```
-
-#### `LinearUtility(weights)`
-
-Additive utility: `g(S) = Σ weights[i]` for `i ∈ S`.
-
-This is the most common case and the fastest — marginal gains are just individual weights. GIST achieves the tight **2/3-approximation** for linear utilities.
-
-```python
-weights = np.array([0.9, 0.1, 0.8, 0.3, 0.7])
-utility = LinearUtility(weights)
-```
-
-#### `CoverageFunction(coverage_matrix, element_weights=None)`
-
-Set-coverage utility: `g(S) = |⋃_{i ∈ S} cover(i)|`.
-
-Each point covers a set of elements. The utility is the total number (or weighted sum) of distinct elements covered by the selected set. Classic diminishing returns.
-
-Pass a two-dimensional SciPy sparse matrix or sparse array, including CSR, CSC, or COO. Repeated entries cover an element once, and explicitly stored zeros contribute no coverage.
-
-```python
-from scipy import sparse
-
-# 1000 points, each covering some of 500 elements
-coverage_matrix = sparse.random(1000, 500, density=0.05, format="csr")
-coverage_matrix.data[:] = 1  # binary
-
-utility = CoverageFunction(coverage_matrix)
-```
-
-#### Custom Submodular Functions
-
-Subclass `SubmodularFunction` and implement two methods:
-
-```python
-from gist import SubmodularFunction
-
-class MyUtility(SubmodularFunction):
-    def marginal_gains(self, selected: list[int], candidates: np.ndarray) -> np.ndarray:
-        """Return g(v | S) for each v in candidates."""
-        gains = np.empty(len(candidates))
-        for i, v in enumerate(candidates):
-            gains[i] = self._compute_marginal(v, selected)
-        return gains
-
-    def value(self, selected: list[int]) -> float:
-        """Return g(S)."""
-        return self._compute_value(selected)
-```
-
-> **Performance tip:** GIST uses CELF (lazy greedy) internally, so `marginal_gains` is called infrequently on small batches after the initial pass. But the initial call evaluates *all* points, so make sure it handles large `candidates` arrays efficiently.
-
----
-
-## Examples
-
-### Data Sampling for Model Training
-
-Select a representative training subset that balances uncertainty and diversity — inspired by the paper's ImageNet experiment:
+Suppose the sites cover different habitats. A habitat contributes once even if both selected sites cover it. Here each row of `habitats` is a site, each column is a habitat, and `distances[i, j]` is the travel distance between sites `i` and `j`.
 
 ```python
 import numpy as np
-from gist import gist, LinearUtility, CosineDistance
+from scipy.sparse import csr_matrix
+from gist import CoverageFunction, PrecomputedDistance, gist
 
-# embeddings: (n, 2048) from a pretrained model
-# uncertainty: (n,) margin-based uncertainty scores
-embeddings = np.load("embeddings.npy")
-uncertainty = np.load("uncertainty_scores.npy")
-
-# Select 50K diverse, uncertain examples
-result = gist(
-    points=embeddings,
-    utility=LinearUtility(uncertainty),
-    distance=CosineDistance(),
-    k=50_000,
-    lam=0.5,          # balance uncertainty with diversity
-    eps=0.05,
-    n_jobs=4,          # parallel threshold sweep
-    seed=0,
-)
-
-train_indices = result.indices
-print(f"Selected {len(train_indices)} training examples")
-print(f"Min pairwise cosine distance: {result.diversity:.4f}")
-```
-
-### Feature Selection
-
-Select a diverse subset of features that individually have high relevance:
-
-```python
-import numpy as np
-from gist import gist, LinearUtility, EuclideanDistance
-
-# features: (n_features, n_samples) — each row is a feature vector
-features = np.load("feature_matrix.npy")
-relevance_scores = np.load("relevance.npy")
+habitats = csr_matrix([[1, 1, 0], [1, 1, 0], [0, 1, 1]])
+distances = np.array([[0, 1, 8], [1, 0, 7], [8, 7, 0]])
 
 result = gist(
-    points=features,
-    utility=LinearUtility(relevance_scores),
-    distance=EuclideanDistance(),
-    k=20,
-    lam=2.0,          # strongly penalise redundant features
-    seed=42,
+    points=distances,
+    utility=CoverageFunction(habitats),
+    distance=PrecomputedDistance(),
+    k=2,
+    diameter=(8.0, 0, 2),
 )
 
-selected_features = result.indices
+print(result.indices.tolist())  # [0, 2]
+print(result.utility_value)     # 3.0
 ```
 
-### Tuning the Diversity Trade-off
+## Selection options
 
-Sweep over `lam` to find the right balance for your task:
+| Option | Default | Effect |
+| --- | --- | --- |
+| `lam` | `1.0` | Nonnegative weight on diversity. Increasing it gives more value to the closest pair’s separation. At zero, GIST returns the standard greedy utility selection. |
+| `eps` | `0.05` | Positive spacing parameter for the distance thresholds. Smaller values search a finer grid and take more work. |
+| `n_jobs` | `1` | Workers for the threshold sweep. Install the `parallel` extra for multiple workers. `-1` uses all available CPUs. |
+| `seed` | `None` | Set an integer seed to reproduce the randomized diameter estimate on the same input. |
+| `diameter` | `None` | By default, GIST estimates the diameter with a multi-start search. If you know a farthest pair, pass `(distance, row_i, row_j)`. You can reuse it across runs on the same data and metric. |
 
-```python
-import numpy as np
-from gist import gist, LinearUtility, EuclideanDistance
+For large embedding arrays, `float32` halves coordinate storage compared with `float64`. The coordinate-based distances compute distances as needed. A precomputed matrix stores `n²` entries and is useful when those distances are already available.
 
-rng = np.random.default_rng(0)
-points = rng.standard_normal((5000, 32))
-weights = rng.random(5000)
+## How GIST works
 
-for lam in [0.0, 0.5, 1.0, 2.0, 5.0]:
-    result = gist(
-        points, LinearUtility(weights), EuclideanDistance(),
-        k=50, lam=lam, eps=0.1, seed=0,
-    )
-    print(f"λ={lam:<4}  utility={result.utility_value:.2f}  "
-          f"diversity={result.diversity:.3f}  "
-          f"objective={result.objective_value:.2f}")
+GIST compares a greedy utility selection, a pair from the diameter search, and selections built at a sequence of minimum-distance thresholds. At each threshold it chooses the remaining item with the largest marginal utility and eliminates items too close to it. Lazy greedy evaluation (CELF) reuses earlier gain estimates. The selection with the highest objective wins.
+
+For nonnegative monotone submodular utility, the paper proves a `1/2 − ε` approximation ratio. For nonnegative linear weights, it proves `2/3 − ε`. Both bounds assume a metric and the true dataset diameter. The default diameter search is a heuristic, and cosine dissimilarity can violate the triangle inequality. [Algorithm and guarantees](https://arxiv.org/html/2405.18754v3#S3)
+
+## Contributing
+
+Kenny Claka maintains this project. Use the issue tracker for questions, bug reports, and feature requests. For a selection bug, include a small input, the package version, and the expected and actual results. [GitHub issues](https://github.com/kclaka/gist-select/issues) · [Maintainer](https://github.com/kclaka)
+
+To work on the code, clone the repository and create a virtual environment. If you plan to contribute a patch, use your fork’s URL in the clone command.
+
+```sh
+git clone https://github.com/kclaka/gist-select.git
+cd gist-select
+python -m venv .venv
 ```
 
-```
-λ=0.0   utility=49.47  diversity=3.041  objective=49.47
-λ=0.5   utility=48.91  diversity=3.255  objective=50.54
-λ=1.0   utility=48.31  diversity=3.442  objective=51.75
-λ=2.0   utility=47.06  diversity=3.819  objective=54.70
-λ=5.0   utility=43.98  diversity=4.607  objective=67.02
-```
+Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell. Install the development dependencies and run the regular tests.
 
-### Pure Utility Maximisation
-
-Set `lam=0` to recover standard greedy submodular maximisation (no diversity term):
-
-```python
-result = gist(points, utility, distance, k=100, lam=0.0)
-# Equivalent to the classic (1 - 1/e)-approximation greedy
+```sh
+python -m pip install -e ".[dev]"
+python -m pytest --ignore=tests/test_scale.py
 ```
 
-With `lam=0`, GIST returns the standard greedy selection in selection order and skips the threshold sweep. It still reports the selected points’ minimum pairwise distance. A singleton uses the supplied or estimated dataset diameter for its diversity.
+To run the scale test separately, use `python -m pytest -s tests/test_scale.py`. It generates 1.5 million 64-dimensional points and runs with four workers. [Scale test](https://github.com/kclaka/gist-select/blob/main/tests/test_scale.py)
 
----
-
-## Performance
-
-Benchmarked on Apple M-series, single-threaded, `eps=0.1`:
-
-| Points | Dimensions | k | Time |
-|--------|-----------|-----|------|
-| 10K | 64 | 50 | 0.3s |
-| 100K | 128 | 100 | 6s |
-| 500K | 128 | 100 | ~30s |
-| 2M | 128 | 100 | ~2 min |
-
-**Scaling tips:**
-- Use `float32` points — 2x memory savings and faster BLAS
-- Increase `eps` (e.g., `0.1` → `0.2`) to halve the number of thresholds
-- Use `n_jobs=-1` with joblib for parallel threshold sweep
-- Precompute `diameter` when calling `gist()` repeatedly on the same data
-
----
-
-## How It Works
-
-GIST sweeps over a geometric sequence of distance thresholds. For each threshold *d*, it runs a greedy algorithm that builds a maximal independent set of the intersection graph (points within distance *d* are "neighbours") while maximising the submodular utility.
-
-```
-GIST(V, g, k, ε):
-  1. S ← GreedyIndependentSet(V, g, d=0, k)           # pure utility baseline
-  2. T ← diametrical pair with max distance             # pure diversity baseline
-  3. For each threshold d in geometric sequence:
-       T ← GreedyIndependentSet(V, g, d, k)             # utility + diversity
-       Keep best f(T) = g(T) + λ · div(T)
-  4. Return the best solution found
-```
-
-The `GreedyIndependentSet` subroutine uses CELF (lazy greedy) to minimise submodular oracle calls. Points within distance *d* of a selected point are eliminated, ensuring all selected points are pairwise at distance ≥ *d*.
-
-For the full details, see the paper: [arXiv:2405.18754](https://arxiv.org/abs/2405.18754)
-
----
+Open a pull request from a branch on your fork. Describe the behaviour it affects and how you tested it. [Pull requests](https://github.com/kclaka/gist-select/pulls)
 
 ## Citation
 
-If you use this package in your research, please cite the original paper:
+If you use GIST in research, cite the original NeurIPS 2025 paper by Fahrbach et al. [Paper on arXiv](https://arxiv.org/abs/2405.18754)
 
 ```bibtex
 @inproceedings{fahrbach2025gist,
-  title={GIST: Greedy Independent Set Thresholding for Max-Min Diversification with Submodular Utility},
-  author={Fahrbach, Matthew and Ramalingam, Srikumar and Zadimoghaddam, Morteza and Ahmadian, Sara and Citovsky, Gui and DeSalvo, Giulia},
-  booktitle={Advances in Neural Information Processing Systems (NeurIPS)},
-  year={2025}
+  title = {{GIST}: Greedy Independent Set Thresholding for Max-Min Diversification with Submodular Utility},
+  author = {Fahrbach, Matthew and Ramalingam, Srikumar and Zadimoghaddam, Morteza and Ahmadian, Sara and Citovsky, Gui and DeSalvo, Giulia},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume = {38},
+  year = {2025},
+  doi = {10.52202/085713-1542}
 }
 ```
 
----
-
 ## License
 
-MIT
+Distributed under the [MIT License](https://github.com/kclaka/gist-select/blob/main/LICENSE).
