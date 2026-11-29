@@ -175,15 +175,28 @@ class TestGist:
     def test_k_equals_2(self):
         """k=2 should consider the diametrical pair."""
         points = np.array([[0.0], [10.0], [5.0]])
-        weights = np.array([0.0, 0.0, 100.0])
-        # With lam=10, the diametrical pair {0,1} gives
-        # f = 0 + 10*10 = 100.
-        # The greedy picks point 2 (weight 100), then gets a pair with less diversity.
+        weights = np.array([5.0, 4.0, 6.0])
         result = gist(
             points, LinearUtility(weights), EuclideanDistance(),
             k=2, lam=10.0, eps=0.1, seed=0,
         )
-        assert len(result.indices) == 2
+        assert set(result.indices) == {0, 1}
+        assert result.objective_value == 109.0
+
+    @pytest.mark.parametrize("n_jobs", [1, 2])
+    def test_singleton_can_beat_both_pairs(self, n_jobs):
+        if n_jobs != 1:
+            pytest.importorskip("joblib")
+        points = np.array([[0.0], [10.0], [5.0]])
+        weights = np.array([0.0, 0.0, 100.0])
+        result = gist(points, LinearUtility(weights), EuclideanDistance(),
+                      k=2, lam=10.0, eps=0.1, seed=0, n_jobs=n_jobs)
+
+        # Greedy scores 150, the farthest pair 100, and the center alone 200.
+        np.testing.assert_array_equal(result.indices, [2])
+        assert result.utility_value == 100.0
+        assert result.diversity == 10.0
+        assert result.objective_value == 200.0
 
     def test_determinism(self):
         rng_points = np.random.default_rng(40)
