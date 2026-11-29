@@ -81,6 +81,35 @@ class TestCosineDistance:
         d = metric.from_point(normed, 0, np.array([1], dtype=np.intp))
         assert d[0] == pytest.approx(0.0, abs=1e-10)
 
+    @pytest.mark.parametrize("dtype", [np.int32, np.float16, np.float32, np.float64])
+    def test_parallel_orthogonal_and_opposite_directions(self, dtype):
+        points = np.array([[3, 4], [6, 8], [-4, 3], [-3, -4]], dtype=dtype)
+        original = points.copy()
+        metric = CosineDistance()
+        normed = metric.prepare(points)
+        distances = metric.from_point(normed, 0, np.arange(4))
+
+        np.testing.assert_array_equal(points, original)
+        np.testing.assert_allclose(distances, [0, 0, 1, 2], atol=1e-6)
+        assert distances[0] == 0
+        assert np.all((distances >= 0) & (distances <= 2))
+
+    def test_normalises_extreme_finite_rows(self):
+        points = np.array([[1e-300, 1e-300], [1e300, 1e300], [-1e300, -1e300]])
+        metric = CosineDistance()
+        with np.errstate(all="raise"):
+            normed = metric.prepare(points)
+            distances = metric.from_point(normed, 0, np.arange(3))
+        np.testing.assert_allclose(distances, [0, 0, 2], atol=1e-14)
+
+    def test_zero_vectors(self):
+        points = np.array([[0., 0.], [0., 0.], [3., 4.]])
+        metric = CosineDistance()
+        normed = metric.prepare(points)
+        targets = np.arange(3)
+        np.testing.assert_array_equal(metric.from_point(normed, 0, targets), [0, 0, 1])
+        np.testing.assert_array_equal(metric.from_point(normed, 2, targets), [1, 1, 0])
+
 
 # ---- CallableDistance ------------------------------------------------------
 

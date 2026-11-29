@@ -62,13 +62,22 @@ class CosineDistance(DistanceMetric):
     """Cosine distance: ``1 - cos(a, b)``.
 
     ``prepare`` normalises the points to unit length so the hot path
-    reduces to ``1 - dot(a, b)``.
+    reduces to ``1 - dot(a, b)``. Two zero vectors have distance zero.
+    The distance between a zero vector and a nonzero vector is one.
     """
 
     def prepare(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
-        norms = np.linalg.norm(points, axis=1, keepdims=True)
-        np.maximum(norms, 1e-10, out=norms)
-        return (points / norms).astype(points.dtype)
+        unit = np.array(points, dtype=np.result_type(points.dtype, np.float32), copy=True)
+        # Scale first so even very small or large finite rows have usable norms.
+        # The two reductions avoid allocating a matrix of absolute values.
+        scale = np.maximum(
+            unit.max(axis=1, keepdims=True, initial=0),
+            -unit.min(axis=1, keepdims=True, initial=0),
+        )
+        np.divide(unit, scale, out=unit, where=scale != 0)
+        norms = np.sqrt(np.einsum("ij,ij->i", unit, unit))[:, None]
+        np.divide(unit, norms, out=unit, where=norms != 0)
+        return unit
 
     def from_point(
         self,
@@ -76,8 +85,12 @@ class CosineDistance(DistanceMetric):
         source: int,
         targets: npt.NDArray[np.intp],
     ) -> npt.NDArray[np.floating]:
-        dots = points[targets] @ points[source]
-        return 1.0 - dots
+        if not np.any(points[source]):
+            return np.any(points[targets], axis=1).astype(points.dtype)
+        distances = 1.0 - points[targets] @ points[source]
+        np.clip(distances, 0.0, 2.0, out=distances)
+        distances[targets == source] = 0.0
+        return distances
 
 
 class CallableDistance(DistanceMetric):
