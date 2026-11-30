@@ -33,7 +33,7 @@ Issues = "https://github.com/kclaka/gist-select/issues"
 
 [project.optional-dependencies]
 parallel = ["joblib>=1.3"]
-dev = ["pytest>=7.0", "joblib>=1.3"]
+dev = ["pytest>=7.0", "hypothesis>=6.0", "joblib>=1.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -5,6 +5,8 @@ from .distances import (
     DistanceMetric,
     PrecomputedDistance,
     EuclideanDistance,
+    approximate_diameter,
+    exact_diameter,
 )
 from .objectives import CoverageFunction, LinearUtility, SubmodularFunction
 
@@ -19,4 +21,6 @@ __all__ = [
     "EuclideanDistance",
     "CosineDistance",
     "CallableDistance",
+    "approximate_diameter",
+    "exact_diameter",
 ]

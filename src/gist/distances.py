@@ -152,6 +152,61 @@ class CallableDistance(DistanceMetric):
         return self._fn(points[source], points[targets])
 
 
+def exact_diameter(
+    points: npt.NDArray[np.floating],
+    metric: DistanceMetric,
+) -> tuple[float, int, int]:
+    """Exact diameter via exhaustive O(n²) pairwise distance computation.
+
+    Returns the true maximum pairwise distance and the pair of indices
+    that achieve it. When paired with a true metric (satisfying the
+    triangle inequality) and a monotone submodular utility, this
+    guarantees that the paper's theoretical approximation bounds hold.
+
+    Suitable for small datasets (n ≲ 5 000) due to the O(n² d) pairwise
+    distance evaluations. For large datasets, prefer
+    :func:`approximate_diameter` which runs in O(n d) time.
+
+    Parameters
+    ----------
+    points : ndarray, shape ``(n, d)``
+        Preprocessed data points (after ``metric.prepare``).
+    metric : DistanceMetric
+        Distance metric to use.
+
+    Returns
+    -------
+    tuple of (d_max, idx_u, idx_v)
+
+    Raises
+    ------
+    ValueError
+        If ``points`` is empty.
+    """
+    n = len(points)
+    if n == 0:
+        raise ValueError("points must contain at least one point")
+    if n == 1:
+        return 0.0, 0, 0
+
+    best_dist = -1.0
+    best_u = 0
+    best_v = 0
+    all_indices = np.arange(n, dtype=np.intp)
+
+    for i in range(n - 1):
+        targets = all_indices[i + 1 :]
+        dists = metric.from_point(points, i, targets)
+        j_local = int(np.argmax(dists))
+        d = float(dists[j_local])
+        if d > best_dist:
+            best_dist = d
+            best_u = i
+            best_v = int(targets[j_local])
+
+    return best_dist, best_u, best_v
+
+
 def approximate_diameter(
     points: npt.NDArray[np.floating],
     metric: DistanceMetric,
@@ -165,6 +220,10 @@ def approximate_diameter(
     ``2 * n_starts`` one-to-all distance computations.
     """
     n = len(points)
+    if n == 0:
+        raise ValueError("points must contain at least one point")
+    if n == 1:
+        return 0.0, 0, 0
     all_indices = np.arange(n, dtype=np.intp)
 
     best_dist = -1.0

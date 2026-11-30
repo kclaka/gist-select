@@ -7,6 +7,10 @@ build/
 .pytest_cache/
 *.egg
 
+.hypothesis/
+.kiro/
+.DS_Store
+
 # Project-local files
 *.pdf
 *.md
